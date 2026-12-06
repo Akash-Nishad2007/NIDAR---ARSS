@@ -1,0 +1,57 @@
+# ROS 2 / colcon build output
+build/
+install/
+log/
+*.egg-info/
+.colcon_ignore
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+.pytest_cache/
+
+# ROS bags and recordings (large)
+*.bag
+*.db3
+*.mcap
+rosbag2_*/
+
+# MAVProxy / ArduPilot runtime files
+mav.tlog
+mav.tlog.raw
+mav*.parm
+eeprom.bin
+logs/
+terrain/
+*.BIN
+
+# Gazebo runtime files
+.gz/
+*.sdf.bak
+
+# Editors and IDEs
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary and large files
+*.tmp
+*.log
+*.zip
+*.tar.gz
+*.mp4
+
+# CAD working files (keep exported STL/DAE meshes)
+*.sldprt
+*.sldasm
+*.f3d
+*.FCStd
+*.blend1
