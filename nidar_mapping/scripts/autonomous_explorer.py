@@ -31,8 +31,8 @@ def dilate_once(mask):
 class HolonomicMazeExplorer(Node):
     def __init__(self):
         super().__init__('autonomous_maze_explorer')
-        self.declare_parameter('max_speed', 0.40)
-        self.declare_parameter('lookahead_m', 0.46)
+        self.declare_parameter('max_speed', 0.85)
+        self.declare_parameter('lookahead_m', 0.85)
         self.declare_parameter('skip_entry', False)
         self.declare_parameter('entry_dx', 0.0)
         self.declare_parameter('entry_dy', 1.45)
@@ -53,7 +53,7 @@ class HolonomicMazeExplorer(Node):
         self.clearances = [(math.cos(k * math.pi / 4.0), math.sin(k * math.pi / 4.0), 5.0) for k in range(8)]
         self.open_vec = (0.0, 1.0)
         self.state, self.home_xy, self.entry_xy, self.home_z = 'WAIT_TF', None, None, None
-        self.current_goal, self.path_world, self.blacklist = None, [], []
+        self.current_goal, self.path_world, self.blacklist, self.visited_pts = None, [], [], []
         self.no_frontier_count, self.retried_bl, self.last_plan_ns, self.last_wait_log = 0, False, 0, 0
         self.last_move_xy, self.last_move_ns = None, 0
         self.prev_ns, self.goal_active_ns, self.goal_timeout_ns, self.goal_stucks = 0, 0, int(45.0 * 1e9), 0
@@ -283,6 +283,20 @@ class HolonomicMazeExplorer(Node):
                 score *= 1.35
             if score > best_score:
                 best_score, best_xy, best_cell = score, (vx, vy), v_cell
+        if best_cell is None and self.visited_pts:
+            vp = np.asarray(self.visited_pts, dtype=np.float32)
+            cands = [(c, r, d_cost) for (c, r), d_cost in dist.items() if wd[r, c] >= 3 and (c % 2 == 0) and (r % 2 == 0)]
+            if cands:
+                pts = np.array([self._c2w(g, c, r) for c, r, _ in cands], dtype=np.float32)
+                d2 = ((pts[:, None, 0] - vp[None, :, 0]) ** 2 + (pts[:, None, 1] - vp[None, :, 1]) ** 2).min(axis=1)
+                best_d = 1e18
+                for idx in np.where(d2 > 1.50 ** 2)[0]:
+                    c, r, d_cost = cands[int(idx)]
+                    vx, vy = float(pts[idx, 0]), float(pts[idx, 1])
+                    if (self._in_arena(vx, vy) and math.hypot(vx - px, vy - py) >= 0.50
+                            and not any(math.hypot(vx - bx, vy - by) < 0.70 for bx, by, _ in self.blacklist)):
+                        if d_cost < best_d:
+                            best_d, best_xy, best_cell = d_cost, (vx, vy), (c, r)
         if best_cell is None:
             return None, None
         path = self._reconstruct(g, parent, best_cell)
@@ -308,7 +322,7 @@ class HolonomicMazeExplorer(Node):
                 if v_into > 0.0 and clr < 0.26:
                     vx -= v_into * ca
                     vy -= v_into * sa
-                push = 0.45 * (0.28 - clr) / 0.10
+                push = 0.75 * (0.28 - clr) / 0.10
                 vx -= push * ca
                 vy -= push * sa
         mag = math.hypot(vx, vy)
@@ -326,7 +340,7 @@ class HolonomicMazeExplorer(Node):
         dx, dy = tx - px, ty - py
         dist = math.hypot(dx, dy)
         max_spd = self.get_parameter('max_speed').value
-        spd = min(max_spd, max(0.22, 1.0 * dist)) if dist > 0.02 else 0.0
+        spd = min(max_spd, max(0.35, 1.8 * dist)) if dist > 0.02 else 0.0
         vx_w = spd * dx / dist if dist > 0.02 else 0.0
         vy_w = spd * dy / dist if dist > 0.02 else 0.0
         c, s = math.cos(pyaw), math.sin(pyaw)
@@ -335,7 +349,7 @@ class HolonomicMazeExplorer(Node):
     def _follow_path(self, pose):
         px, py = pose[0], pose[1]
         la = self.get_parameter('lookahead_m').value
-        while len(self.path_world) > 1 and math.hypot(self.path_world[0][0] - px, self.path_world[0][1] - py) < 0.22:
+        while len(self.path_world) > 1 and math.hypot(self.path_world[0][0] - px, self.path_world[0][1] - py) < 0.32:
             self.path_world.pop(0)
         target = self.path_world[0]
         for wx, wy in self.path_world[1:]:
@@ -366,15 +380,15 @@ class HolonomicMazeExplorer(Node):
         px, py = pose[0], pose[1]
 
         if now_ns < self.escape_until_ns:
-            self._apply_cushion_and_send(pose, 0.30 * self.escape_vec[0], 0.30 * self.escape_vec[1])
+            self._apply_cushion_and_send(pose, 0.45 * self.escape_vec[0], 0.45 * self.escape_vec[1])
             self.last_move_xy, self.last_move_ns = (px, py), now_ns
             return
 
         if self.state in ('EXPLORE', 'RETURN_TO_ENTRY'):
             if self.last_move_xy is None or math.hypot(px - self.last_move_xy[0], py - self.last_move_xy[1]) > 0.12:
                 self.last_move_xy, self.last_move_ns = (px, py), now_ns
-            elif (now_ns - self.last_move_ns) > int(4.5 * 1e9):
-                self.escape_until_ns = now_ns + int(1.4 * 1e9)
+            elif (now_ns - self.last_move_ns) > int(2.5 * 1e9):
+                self.escape_until_ns = now_ns + int(0.9 * 1e9)
                 self.escape_vec = self.open_vec
                 self.path_world = []
                 self.goal_stucks += 1
@@ -402,16 +416,18 @@ class HolonomicMazeExplorer(Node):
                 self._drive_holonomic(pose, self.entry_xy[0], self.entry_xy[1])
         elif self.state == 'EXPLORE':
             self.goal_active_ns += dt_ns
+            if not self.visited_pts or math.hypot(px - self.visited_pts[-1][0], py - self.visited_pts[-1][1]) > 0.45:
+                self.visited_pts.append((px, py))
             replan = (self.current_goal is None) or (not self.path_world)
             if self.current_goal is not None:
                 dg = math.hypot(self.current_goal[0] - px, self.current_goal[1] - py)
-                if dg < 0.40:
+                if dg < 0.55:
                     self.current_goal, self.goal_stucks, replan = None, 0, True
                 elif self.goal_active_ns > self.goal_timeout_ns:
                     self.get_logger().warn(f'Timeout on vantage ({self.current_goal[0]:.2f},{self.current_goal[1]:.2f}); cooling down 45 s.')
                     self.blacklist.append((self.current_goal[0], self.current_goal[1], now_ns + int(45.0 * 1e9)))
                     self.current_goal, self.goal_stucks, replan = None, 0, True
-            if not replan and (now_ns - self.last_plan_ns) > int(2.5 * 1e9) and self.current_goal is not None:
+            if not replan and (now_ns - self.last_plan_ns) > int(1.5 * 1e9) and self.current_goal is not None:
                 g = self._build_grid()
                 p = self._plan_to_point(g, (px, py), self.current_goal) if g else None
                 if p:
@@ -420,7 +436,6 @@ class HolonomicMazeExplorer(Node):
                 else:
                     replan = True
             if replan:
-                self._hold_hover(pose)
                 self.last_plan_ns = now_ns
                 g = self._build_grid()
                 goal, p = self._plan_best_frontier(g, pose, now_ns) if g else (None, None)
@@ -429,17 +444,18 @@ class HolonomicMazeExplorer(Node):
                     self.current_goal, self.path_world = goal, p
                     self.goal_active_ns = 0
                     self.goal_stucks = self.goal_stucks if same else 0
-                    self.goal_timeout_ns = int(max(45.0, len(p) * 1.0) * 1e9)
+                    self.goal_timeout_ns = int(max(25.0, len(p) * 0.5) * 1e9)
                     self.last_move_xy, self.last_move_ns, self.no_frontier_count, self.retried_bl = (px, py), now_ns, 0, False
                     self._publish_path(p)
                     self.get_logger().info(f'Next vantage ({goal[0]:.2f}, {goal[1]:.2f}), {len(p)} steps [clusters={self.last_diag[2]}].')
                 else:
+                    self._hold_hover(pose)
                     self.no_frontier_count += 1
-                    if self.no_frontier_count == 30 and not self.retried_bl:
+                    if self.no_frontier_count == 12 and not self.retried_bl:
                         self.blacklist.clear()
                         self.retried_bl = True
                         self.get_logger().info(f'Retrying skipped branches (reached={self.last_diag[0]}, raw_f={self.last_diag[1]}, clusters={self.last_diag[2]})...')
-                    elif self.no_frontier_count >= 80:
+                    elif self.no_frontier_count >= 25:
                         self.get_logger().info('100% reachable maze explored! Returning to exit...')
                         self.state, self.path_world = 'RETURN_TO_ENTRY', []
             else:
@@ -449,7 +465,7 @@ class HolonomicMazeExplorer(Node):
                 self.state = 'EXIT_GATE'
                 self.get_logger().info('At gate. Exiting to launch pad...')
                 return
-            if not self.path_world or (now_ns - self.last_plan_ns) > int(2.5 * 1e9):
+            if not self.path_world or (now_ns - self.last_plan_ns) > int(1.5 * 1e9):
                 g = self._build_grid()
                 p = self._plan_to_point(g, (px, py), self.entry_xy) if g else None
                 if p:

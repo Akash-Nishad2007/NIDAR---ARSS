@@ -40,10 +40,10 @@ done
 echo "[5/5] Starting 3D Survivor Detector, Auto Servo Trigger, and RViz2..."
 python3 ~/ros2_ws/src/NIDAR---ARSS/nidar_mapping/scripts/lidar_survivor_detector.py --ros-args \
   -p use_sim_time:=true -p entry_x:=4.725 -p entry_y:=-6.825 \
-  -p entry_col:=11 -p entry_row:=0 -p z_min_rel:=0.10 -p min_cluster_pts:=25 &
+  -p entry_col:=11 -p entry_row:=0 -p z_min_rel:=0.19 -p min_cluster_pts:=12 &
 
 python3 ~/ros2_ws/src/NIDAR---ARSS/nidar_mapping/scripts/auto_scan_trigger.py --ros-args \
-  -p use_sim_time:=true -p trigger_mode:=junction &
+  -p use_sim_time:=true -p trigger_mode:=timer -p interval_sec:=15.0 &
 
 echo "=== STACK READY! Now run autonomous_explorer.py in Terminal 2 ==="
 rviz2 -d ~/ros2_ws/nidar.rviz
